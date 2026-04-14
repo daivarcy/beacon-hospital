@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d1117">
+<title>院内ナビ｜ビーコン対応</title>
+<style>
+:root{
+  --bg:#0d1117;--surf:#161b22;--surf2:#21262d;
+  --accent:#58a6ff;--accent2:#1f6feb;
+  --green:#3fb950;--yellow:#d29922;--red:#f85149;--purple:#bc8cff;
+  --text:#e6edf3;--dim:#8b949e;--border:#30363d;
+  --map-bg:#0d1117;--map-wall:#21262d;--map-room:#161b22;
+  --r:12px;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,'Hiragino Sans',sans-serif;overflow:hidden}
+
+/* ── TABS ── */
+.tabs{display:flex;background:var(--surf);border-bottom:1px solid var(--border);position:fixed;top:0;left:0;right:0;z-index:50;padding-top:env(safe-area-inset-top,0)}
+.tab{flex:1;padding:14px 8px;text-align:center;font-size:12px;font-weight:600;color:var(--dim);cursor:pointer;border-bottom:2px solid transparent;transition:all .2s;letter-spacing:.03em}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+
+/* ── PAGES ── */
+.page{position:fixed;inset:0;padding-top:calc(env(safe-area-inset-top,0) + 49px);padding-bottom:env(safe-area-inset-bottom,0);display:none;flex-direction:column;overflow:hidden}
+.page.show{display:flex}
+
+/* ════════════════════
+   PAGE 1: MAP NAV
+════════════════════ */
+#pageNav{background:var(--bg)}
+
+/* top bar */
+.nav-topbar{
+  padding:12px 16px 8px;display:flex;align-items:center;gap:10px;flex-shrink:0;
+  background:var(--surf);border-bottom:1px solid var(--border);
+}
+.nav-dest-label{font-size:11px;color:var(--dim);margin-bottom:2px}
+.nav-dest-name{font-size:16px;font-weight:700;color:var(--text)}
+.nav-dest-sub{font-size:11px;color:var(--dim)}
+.btn-dest{
+  margin-left:auto;background:var(--accent2);border:none;
+  border-radius:8px;padding:8px 14px;color:#fff;font-size:13px;font-weight:600;
+  font-family:inherit;cursor:pointer;white-space:nowrap;flex-shrink:0;
+}
+.btn-dest:active{opacity:.8}
+
+/* beacon bar */
+.beacon-bar{
+  padding:8px 16px;display:flex;align-items:center;gap:8px;flex-shrink:0;
+  background:var(--surf2);border-bottom:1px solid var(--border);font-size:12px;
+}
+.beacon-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex-shrink:0;transition:background .3s}
+.beacon-dot.active{background:var(--green);animation:blink 1.5s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+.beacon-txt{color:var(--dim);flex:1}
+.beacon-txt strong{color:var(--text)}
+.btn-scan{
+  background:none;border:1px solid var(--border);border-radius:6px;
+  padding:4px 10px;color:var(--dim);font-size:11px;font-family:inherit;cursor:pointer;
+}
+.btn-scan:active{border-color:var(--accent);color:var(--accent)}
+
+/* map area */
+.map-wrap{flex:1;overflow:hidden;position:relative;background:var(--map-bg)}
+#mapSvg{width:100%;height:100%;display:block}
+
+/* direction panel */
+.dir-panel{
+  flex-shrink:0;background:var(--surf);border-top:1px solid var(--border);
+  padding:14px 16px calc(env(safe-area-inset-bottom,0) + 14px);
+}
+.dir-inner{display:flex;align-items:center;gap:16px}
+.dir-arrow{
+  font-size:52px;line-height:1;filter:drop-shadow(0 0 12px var(--accent));
+  animation:arrowPulse 2s ease-in-out infinite;flex-shrink:0;
+}
+@keyframes arrowPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+.dir-info{flex:1;min-width:0}
+.dir-dest{font-size:20px;font-weight:700;color:var(--accent);margin-bottom:2px}
+.dir-guide{font-size:14px;color:var(--text);margin-bottom:4px}
+.dir-steps{font-size:12px;color:var(--dim)}
+.dir-badge{
+  display:inline-block;background:rgba(88,166,255,.12);
+  border:1px solid rgba(88,166,255,.3);border-radius:20px;
+  padding:2px 10px;font-size:11px;color:var(--accent);
+}
+
+/* no route state */
+.no-route{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:20px;text-align:center;color:var(--dim);gap:8px;
+}
+.no-route-icon{font-size:36px}
+.no-route-txt{font-size:14px}
+
+/* ════════════════════
+   PAGE 2: DESTINATION SELECT
+════════════════════ */
+#pageDest{background:var(--bg);overflow-y:auto}
+.dest-header{padding:16px;border-bottom:1px solid var(--border);flex-shrink:0;background:var(--surf)}
+.dest-title{font-size:16px;font-weight:700;margin-bottom:2px}
+.dest-sub{font-size:12px;color:var(--dim)}
+.dest-list{padding:12px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;flex:1}
+.dest-card{
+  background:var(--surf);border:1px solid var(--border);border-radius:var(--r);
+  padding:14px 16px;display:flex;align-items:center;gap:14px;cursor:pointer;
+  transition:all .15s;
+}
+.dest-card:active{background:var(--surf2);border-color:var(--accent);transform:scale(.99)}
+.dest-card.selected{border-color:var(--accent);background:rgba(88,166,255,.08)}
+.dest-icon-wrap{
+  width:44px;height:44px;border-radius:10px;display:flex;align-items:center;
+  justify-content:center;font-size:22px;flex-shrink:0;
+  background:var(--surf2);border:1px solid var(--border);
+}
+.dest-card.selected .dest-icon-wrap{background:rgba(88,166,255,.15);border-color:rgba(88,166,255,.4)}
+.dest-card-body{flex:1}
+.dest-card-name{font-size:15px;font-weight:600;margin-bottom:2px}
+.dest-card-sub{font-size:12px;color:var(--dim)}
+.dest-card-arr{font-size:18px;color:var(--dim)}
+.dest-card.selected .dest-card-arr{color:var(--accent)}
+
+/* ════════════════════
+   PAGE 3: BEACON DEMO
+════════════════════ */
+#pageBeacon{background:var(--bg);overflow-y:auto}
+.beacon-header{
+  padding:16px;border-bottom:1px solid var(--border);
+  flex-shrink:0;background:var(--surf);
+}
+.beacon-title{font-size:16px;font-weight:700;margin-bottom:2px}
+.beacon-title-sub{font-size:12px;color:var(--dim)}
+
+.beacon-section{padding:12px 16px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:12px}
+
+.section-label{font-size:11px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}
+
+/* current location card */
+.loc-card{
+  background:var(--surf);border:1px solid var(--border);border-radius:var(--r);
+  padding:16px;
+}
+.loc-card-inner{display:flex;align-items:center;gap:12px}
+.loc-icon{font-size:28px;width:48px;height:48px;background:var(--surf2);border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.loc-name{font-size:16px;font-weight:700;margin-bottom:2px}
+.loc-beacon-id{font-size:11px;color:var(--dim);font-family:monospace}
+.loc-signal{display:flex;align-items:center;gap:4px;margin-top:6px}
+.signal-bar{width:4px;background:var(--border);border-radius:2px;transition:background .3s}
+.signal-bar.on{background:var(--green)}
+
+/* beacon list */
+.beacon-list{display:flex;flex-direction:column;gap:8px}
+.beacon-item{
+  background:var(--surf);border:1px solid var(--border);border-radius:10px;
+  padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer;
+  transition:all .15s;
+}
+.beacon-item:active{border-color:var(--accent);background:rgba(88,166,255,.06)}
+.beacon-item.detected{border-color:var(--green);background:rgba(63,185,80,.06)}
+.b-icon{font-size:18px;width:36px;height:36px;background:var(--surf2);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.b-body{flex:1;min-width:0}
+.b-name{font-size:13px;font-weight:600;margin-bottom:1px}
+.b-id{font-size:10px;color:var(--dim);font-family:monospace}
+.b-rssi{font-size:11px;color:var(--dim);margin-top:2px}
+.b-status{font-size:11px;padding:2px 8px;border-radius:10px;white-space:nowrap;flex-shrink:0}
+.b-status.near{background:rgba(63,185,80,.15);color:var(--green);border:1px solid rgba(63,185,80,.3)}
+.b-status.far{background:var(--surf2);color:var(--dim);border:1px solid var(--border)}
+.b-status.detected{background:rgba(88,166,255,.15);color:var(--accent);border:1px solid rgba(88,166,255,.3)}
+
+.info-box{
+  background:rgba(210,153,34,.08);border:1px solid rgba(210,153,34,.3);
+  border-radius:var(--r);padding:14px 16px;font-size:13px;color:var(--yellow);line-height:1.7;
+}
+.info-box strong{display:block;margin-bottom:4px}
+
+.btn-ble{
+  width:100%;background:linear-gradient(135deg,var(--accent2),var(--accent));
+  border:none;border-radius:var(--r);padding:14px;color:#fff;
+  font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;
+}
+.btn-ble:active{opacity:.85}
+.btn-ble:disabled{background:var(--surf2);color:var(--dim);cursor:not-allowed}
+
+/* ── MODAL: dest picker ── */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:200;
+  display:flex;align-items:flex-end;
+  opacity:0;pointer-events:none;transition:opacity .25s;
+}
+.modal-overlay.show{opacity:1;pointer-events:auto}
+.modal-sheet{
+  background:var(--surf);border-radius:20px 20px 0 0;
+  border-top:1px solid var(--border);width:100%;
+  padding:16px 16px calc(env(safe-area-inset-bottom,0) + 16px);
+  max-height:80vh;overflow-y:auto;
+  transform:translateY(100%);transition:transform .3s cubic-bezier(.34,1.2,.64,1);
+}
+.modal-overlay.show .modal-sheet{transform:translateY(0)}
+.modal-title{font-size:15px;font-weight:700;margin-bottom:14px;text-align:center}
+.modal-dest-list{display:flex;flex-direction:column;gap:8px}
+.modal-dest-item{
+  background:var(--surf2);border:1px solid var(--border);border-radius:10px;
+  padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer;transition:all .15s;
+}
+.modal-dest-item:active{border-color:var(--accent);background:rgba(88,166,255,.08)}
+.modal-dest-icon{font-size:20px;width:36px;height:36px;background:var(--surf);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.modal-dest-name{font-size:14px;font-weight:600}
+.modal-dest-floor{font-size:11px;color:var(--dim);margin-top:1px}
+.btn-modal-close{
+  width:100%;margin-top:12px;background:var(--surf2);border:1px solid var(--border);
+  border-radius:10px;padding:12px;color:var(--dim);font-size:14px;font-family:inherit;cursor:pointer;
+}
+</style>
+</head>
+<body>
+
+<!-- TABS -->
+<div class="tabs">
+  <div class="tab active" onclick="showPage('pageNav',this)">🗺️ ナビ</div>
+  <div class="tab" onclick="showPage('pageDest',this)">📍 目的地</div>
+  <div class="tab" onclick="showPage('pageBeacon',this)">📡 ビーコン</div>
+</div>
+
+<!-- ══════════════════════════════
+     PAGE 1: MAP NAV
+══════════════════════════════ -->
+<div class="page show" id="pageNav">
+
+  <!-- top bar -->
+  <div class="nav-topbar">
+    <div style="flex:1;min-width:0">
+      <div class="nav-dest-label">目的地</div>
+      <div class="nav-dest-name" id="navDestName">未設定</div>
+      <div class="nav-dest-sub" id="navDestSub">目的地を選んでください</div>
+    </div>
+    <button class="btn-dest" onclick="openDestModal()">変更</button>
+  </div>
+
+  <!-- beacon status bar -->
+  <div class="beacon-bar">
+    <div class="beacon-dot" id="beaconDot"></div>
+    <div class="beacon-txt" id="beaconTxt">ビーコン未検出 — 現在地を手動設定</div>
+    <button class="btn-scan" onclick="showPage('pageBeacon',document.querySelectorAll('.tab')[2])">設定</button>
+  </div>
+
+  <!-- MAP -->
+  <div class="map-wrap" id="mapWrap">
+    <svg id="mapSvg" viewBox="0 0 400 600" preserveAspectRatio="xMidYMid meet">
+      <!-- 廊下・壁 -->
+      <rect x="0" y="0" width="400" height="600" fill="#0d1117"/>
+
+      <!-- 外壁 -->
+      <rect x="20" y="20" width="360" height="560" rx="4" fill="none" stroke="#21262d" stroke-width="3"/>
+
+      <!-- 廊下（縦） -->
+      <rect x="170" y="20" width="60" height="560" fill="#161b22"/>
+      <!-- 廊下（横・1F） -->
+      <rect x="20" y="460" width="360" height="60" fill="#161b22"/>
+      <!-- 廊下（横・2F） -->
+      <rect x="20" y="200" width="360" height="50" fill="#161b22"/>
+
+      <!-- ── 部屋 ── -->
+      <!-- 受付 -->
+      <rect x="25" y="470" width="140" height="44" rx="3" fill="#1a2035" stroke="#30363d" stroke-width="1.5"/>
+      <text x="95" y="490" text-anchor="middle" fill="#8b949e" font-size="9" font-weight="600">受　付</text>
+      <text x="95" y="504" text-anchor="middle" fill="#58a6ff" font-size="7">RECEPTION</text>
+
+      <!-- 会計 -->
+      <rect x="235" y="470" width="140" height="44" rx="3" fill="#1a2035" stroke="#30363d" stroke-width="1.5"/>
+      <text x="305" y="490" text-anchor="middle" fill="#8b949e" font-size="9" font-weight="600">会　計</text>
+      <text x="305" y="504" text-anchor="middle" fill="#58a6ff" font-size="7">CHECKOUT</text>
+
+      <!-- 採血室 -->
+      <rect x="25" y="25" width="140" height="170" rx="3" fill="#1a1f2e" stroke="#30363d" stroke-width="1.5"/>
+      <text x="95" y="110" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">採血室</text>
+      <text x="95" y="126" text-anchor="middle" fill="#58a6ff" font-size="7">BLOOD TEST</text>
+
+      <!-- X線室 -->
+      <rect x="235" y="25" width="140" height="170" rx="3" fill="#1a1f2e" stroke="#30363d" stroke-width="1.5"/>
+      <text x="305" y="110" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">X 線 室</text>
+      <text x="305" y="126" text-anchor="middle" fill="#58a6ff" font-size="7">X-RAY</text>
+
+      <!-- 診察室A -->
+      <rect x="25" y="255" width="140" height="100" rx="3" fill="#1a1f2e" stroke="#30363d" stroke-width="1.5"/>
+      <text x="95" y="302" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">診察室 A</text>
+      <text x="95" y="317" text-anchor="middle" fill="#58a6ff" font-size="7">CONSULT-A</text>
+
+      <!-- 診察室B -->
+      <rect x="235" y="255" width="140" height="100" rx="3" fill="#1a1f2e" stroke="#30363d" stroke-width="1.5"/>
+      <text x="305" y="302" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">診察室 B</text>
+      <text x="305" y="317" text-anchor="middle" fill="#58a6ff" font-size="7">CONSULT-B</text>
+
+      <!-- 検査室 -->
+      <rect x="25" y="360" width="140" height="95" rx="3" fill="#1a1f2e" stroke="#30363d" stroke-width="1.5"/>
+      <text x="95" y="405" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">検 査 室</text>
+      <text x="95" y="420" text-anchor="middle" fill="#58a6ff" font-size="7">EXAM ROOM</text>
+
+      <!-- トイレ -->
+      <rect x="235" y="360" width="60" height="95" rx="3" fill="#161d2a" stroke="#30363d" stroke-width="1"/>
+      <text x="265" y="408" text-anchor="middle" fill="#8b949e" font-size="8">🚻</text>
+
+      <!-- 待合室 -->
+      <rect x="300" y="360" width="75" height="95" rx="3" fill="#1a1f2e" stroke="#30363d" stroke-width="1.5"/>
+      <text x="337" y="400" text-anchor="middle" fill="#8b949e" font-size="8" font-weight="600">待合</text>
+      <text x="337" y="413" text-anchor="middle" fill="#58a6ff" font-size="6">WAITING</text>
+
+      <!-- ビーコン位置マーカー（小さな◆） -->
+      <g id="beaconMarkers" opacity="0.5">
+        <!-- entrance -->
+        <polygon points="200,530 206,536 200,542 194,536" fill="#d29922" id="bm-entrance"/>
+        <!-- corridor-center -->
+        <polygon points="200,350 206,356 200,362 194,356" fill="#d29922" id="bm-corridor-center"/>
+        <!-- blood-area -->
+        <polygon points="95,200 101,206 95,212 89,206" fill="#d29922" id="bm-blood-area"/>
+        <!-- xray-area -->
+        <polygon points="305,200 311,206 305,212 299,206" fill="#d29922" id="bm-xray-area"/>
+        <!-- consult-area -->
+        <polygon points="200,300 206,306 200,312 194,306" fill="#d29922" id="bm-consult-area"/>
+      </g>
+
+      <!-- ルート線（動的に描画） -->
+      <g id="routeLayer"></g>
+
+      <!-- 現在地マーカー（動的） -->
+      <g id="currentLocMarker" style="display:none">
+        <circle id="clPulse" r="18" fill="rgba(88,166,255,0.15)">
+          <animate attributeName="r" values="14;22;14" dur="2s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0.4;0;0.4" dur="2s" repeatCount="indefinite"/>
+        </circle>
+        <circle id="clDot" r="8" fill="#58a6ff" stroke="#0d1117" stroke-width="2"/>
+        <text id="clLabel" y="24" text-anchor="middle" fill="#58a6ff" font-size="9" font-weight="700"></text>
+      </g>
+
+      <!-- 目的地マーカー（動的） -->
+      <g id="destMarker" style="display:none">
+        <circle r="10" fill="rgba(63,185,80,0.2)" stroke="#3fb950" stroke-width="2" stroke-dasharray="3 2">
+          <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="8s" repeatCount="indefinite" additive="sum"/>
+        </circle>
+        <text y="4" text-anchor="middle" font-size="12" id="destIcon"></text>
+        <text y="22" text-anchor="middle" fill="#3fb950" font-size="8" font-weight="700" id="destLabel"></text>
+      </g>
+
+      <!-- 矢印（動的） -->
+      <g id="arrowLayer"></g>
+    </svg>
+  </div>
+
+  <!-- DIRECTION PANEL -->
+  <div class="dir-panel" id="dirPanel">
+    <div class="no-route" id="noRouteMsg">
+      <div class="no-route-icon">📍</div>
+      <div class="no-route-txt">目的地を選んでください</div>
+    </div>
+    <div class="dir-inner" id="dirInner" style="display:none">
+      <div class="dir-arrow" id="dirArrow">↑</div>
+      <div class="dir-info">
+        <div class="dir-dest" id="dirDest">―</div>
+        <div class="dir-guide" id="dirGuide">―</div>
+        <div class="dir-steps">
+          <span class="dir-badge" id="dirBadge">―</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════
+     PAGE 2: DESTINATION SELECT
+══════════════════════════════ -->
+<div class="page" id="pageDest">
+  <div class="dest-header">
+    <div class="dest-title">目的地を選んでください</div>
+    <div class="dest-sub">受診の流れに合わせて選択してください</div>
+  </div>
+  <div class="dest-list" id="destList"></div>
+</div>
+
+<!-- ══════════════════════════════
+     PAGE 3: BEACON
+══════════════════════════════ -->
+<div class="page" id="pageBeacon">
+  <div class="beacon-header">
+    <div class="beacon-title">📡 ビーコン設定</div>
+    <div class="beacon-title-sub">現在地の確認・ビーコン接続</div>
+  </div>
+  <div class="beacon-section">
+
+    <!-- 現在地 -->
+    <div>
+      <div class="section-label">現在地</div>
+      <div class="loc-card">
+        <div class="loc-card-inner">
+          <div class="loc-icon" id="locIcon">📍</div>
+          <div>
+            <div class="loc-name" id="locName">未設定</div>
+            <div class="loc-beacon-id" id="locBeaconId">ビーコン未検出</div>
+            <div class="loc-signal" id="locSignal">
+              <div class="signal-bar" style="height:6px"></div>
+              <div class="signal-bar" style="height:9px"></div>
+              <div class="signal-bar" style="height:12px"></div>
+              <div class="signal-bar" style="height:15px"></div>
+              <span style="font-size:10px;color:var(--dim);margin-left:4px" id="locRssi">---</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BLE スキャンボタン -->
+    <button class="btn-ble" id="btnBle" onclick="startBLEScan()">
+      📡 Bluetoothスキャン開始
+    </button>
+
+    <div class="info-box">
+      <strong>ℹ️ ビーコンについて</strong>
+      実際のiBeacon / Eddystoneビーコンが設置されていれば、自動で現在地を検出します。<br>
+      デモ環境では下のリストから手動で現在地を選択してください。
+    </div>
+
+    <!-- ビーコン一覧（手動選択） -->
+    <div>
+      <div class="section-label">デモ：現在地を手動設定</div>
+      <div class="beacon-list" id="beaconList"></div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════════════════════
+     MODAL: 目的地選択
+══════════════════════════════ -->
+<div class="modal-overlay" id="destModal" onclick="closeDestModal(event)">
+  <div class="modal-sheet">
+    <div class="modal-title">目的地を選ぶ</div>
+    <div class="modal-dest-list" id="modalDestList"></div>
+    <button class="btn-modal-close" onclick="closeDestModal()">キャンセル</button>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════
+//  DATA
+// ══════════════════════════════════════════════
+
+// 地点データ（mapX, mapY はSVG座標）
+const LOCATIONS = [
+  {id:"reception",    name:"受付",   icon:"🏥", floor:"1F", mapX:95,  mapY:492, desc:"正面入口を入ってすぐ右"},
+  {id:"blood-room",   name:"採血室", icon:"💉", floor:"1F", mapX:95,  mapY:110, desc:"1F 北側廊下 左手"},
+  {id:"xray-room",    name:"X線室",  icon:"🩻", floor:"1F", mapX:305, mapY:110, desc:"1F 北側廊下 右手"},
+  {id:"consult-a",    name:"診察室A",icon:"👨‍⚕️", floor:"1F", mapX:95,  mapY:305, desc:"1F 中央廊下 左手"},
+  {id:"consult-b",    name:"診察室B",icon:"🩺", floor:"1F", mapX:305, mapY:305, desc:"1F 中央廊下 右手"},
+  {id:"exam-room",    name:"検査室", icon:"🔬", floor:"1F", mapX:95,  mapY:407, desc:"1F 南側廊下 左手"},
+  {id:"checkout",     name:"会計",   icon:"💳", floor:"1F", mapX:305, mapY:492, desc:"1F 南側 右手"},
+  {id:"waiting",      name:"待合室", icon:"🪑", floor:"1F", mapX:337, mapY:407, desc:"1F 南東角"},
+];
+
+// ビーコンデータ（uuid, major, minor はiBeacon用）
+const BEACONS = [
+  {id:"entrance",       name:"正面玄関",     icon:"🚪", mapX:200, mapY:536,
+   uuid:"FDA50693-A4E2-4FB1-AFCF-C6EB07647825", major:1, minor:1},
+  {id:"corridor-south", name:"南廊下（会計前）", icon:"🛤️", mapX:200, mapY:480,
+   uuid:"FDA50693-A4E2-4FB1-AFCF-C6EB07647825", major:1, minor:2},
+  {id:"corridor-center",name:"中央交差点",   icon:"🔀", mapX:200, mapY:350,
+   uuid:"FDA50693-A4E2-4FB1-AFCF-C6EB07647825", major:1, minor:3},
+  {id:"blood-area",     name:"採血室前",     icon:"💉", mapX:95,  mapY:210,
+   uuid:"FDA50693-A4E2-4FB1-AFCF-C6EB07647825", major:1, minor:4},
+  {id:"xray-area",      name:"X線室前",      icon:"🩻", mapX:305, mapY:210,
+   uuid:"FDA50693-A4E2-4FB1-AFCF-C6EB07647825", major:1, minor:5},
+  {id:"consult-area",   name:"診察室前",     icon:"👨‍⚕️", mapX:200, mapY:300,
+   uuid:"FDA50693-A4E2-4FB1-AFCF-C6EB07647825", major:1, minor:6},
+];
+
+// ルーティングテーブル（現在地ビーコン → 目的地 → 誘導）
+const ROUTES = {
+  "entrance": {
+    "reception":   {dir:"straight", guide:"まっすぐ進んで右手が受付です",    arrow:"↑", steps:"約10m"},
+    "blood-room":  {dir:"straight", guide:"まっすぐ進み、突き当たりを左へ",   arrow:"↑", steps:"約40m"},
+    "xray-room":   {dir:"straight", guide:"まっすぐ進み、突き当たりを右へ",   arrow:"↑", steps:"約40m"},
+    "consult-a":   {dir:"straight", guide:"まっすぐ進み、中央廊下を左へ",     arrow:"↑", steps:"約25m"},
+    "consult-b":   {dir:"straight", guide:"まっすぐ進み、中央廊下を右へ",     arrow:"↑", steps:"約25m"},
+    "exam-room":   {dir:"straight", guide:"まっすぐ進み、南廊下を左へ",       arrow:"↑", steps:"約20m"},
+    "checkout":    {dir:"right",    guide:"右手が会計窓口です",               arrow:"→", steps:"約5m"},
+    "waiting":     {dir:"right",    guide:"右奥の待合室へどうぞ",             arrow:"→", steps:"約15m"},
+  },
+  "corridor-south": {
+    "reception":   {dir:"left",     guide:"左手が受付です",                   arrow:"←", steps:"約5m"},
+    "blood-room":  {dir:"straight", guide:"まっすぐ進み、突き当たりを左へ",   arrow:"↑", steps:"約35m"},
+    "xray-room":   {dir:"straight", guide:"まっすぐ進み、突き当たりを右へ",   arrow:"↑", steps:"約35m"},
+    "consult-a":   {dir:"straight", guide:"まっすぐ進み、中央廊下を左へ",     arrow:"↑", steps:"約20m"},
+    "consult-b":   {dir:"straight", guide:"まっすぐ進み、中央廊下を右へ",     arrow:"↑", steps:"約20m"},
+    "exam-room":   {dir:"straight", guide:"まっすぐ左手が検査室です",         arrow:"↑", steps:"約10m"},
+    "checkout":    {dir:"right",    guide:"右手が会計窓口です",               arrow:"→", steps:"約5m"},
+    "waiting":     {dir:"right",    guide:"右奥の待合室へどうぞ",             arrow:"→", steps:"約10m"},
+  },
+  "corridor-center": {
+    "reception":   {dir:"back",     guide:"来た道を戻り、南廊下を右へ",       arrow:"↓", steps:"約20m"},
+    "blood-room":  {dir:"left",     guide:"左へ進むと採血室です",             arrow:"←", steps:"約15m"},
+    "xray-room":   {dir:"right",    guide:"右へ進むとX線室です",              arrow:"→", steps:"約15m"},
+    "consult-a":   {dir:"left",     guide:"左手が診察室Aです",               arrow:"←", steps:"約10m"},
+    "consult-b":   {dir:"right",    guide:"右手が診察室Bです",               arrow:"→", steps:"約10m"},
+    "exam-room":   {dir:"back",     guide:"来た道を少し戻り、左手が検査室",   arrow:"↓", steps:"約15m"},
+    "checkout":    {dir:"back",     guide:"来た道を戻り、南廊下を右へ",       arrow:"↓", steps:"約25m"},
+    "waiting":     {dir:"back",     guide:"来た道を戻り、南廊下を右奥へ",     arrow:"↓", steps:"約30m"},
+  },
+  "blood-area": {
+    "reception":   {dir:"back",     guide:"来た道を戻り、南廊下を右へ",       arrow:"↓", steps:"約50m"},
+    "blood-room":  {dir:"left",     guide:"左手が採血室です（到着）",         arrow:"←", steps:"到着"},
+    "xray-room":   {dir:"back",     guide:"中央廊下まで戻り、右へ",           arrow:"↓", steps:"約30m"},
+    "consult-a":   {dir:"back",     guide:"中央廊下まで戻り、左へ",           arrow:"↓", steps:"約20m"},
+    "consult-b":   {dir:"back",     guide:"中央廊下まで戻り、右へ",           arrow:"↓", steps:"約20m"},
+    "exam-room":   {dir:"back",     guide:"南廊下まで戻り、左手が検査室",     arrow:"↓", steps:"約30m"},
+    "checkout":    {dir:"back",     guide:"南廊下まで戻り、右手が会計",       arrow:"↓", steps:"約55m"},
+    "waiting":     {dir:"back",     guide:"南廊下まで戻り、右奥が待合室",     arrow:"↓", steps:"約55m"},
+  },
+  "xray-area": {
+    "reception":   {dir:"back",     guide:"来た道を戻り、南廊下を左へ",       arrow:"↓", steps:"約50m"},
+    "blood-room":  {dir:"back",     guide:"中央廊下まで戻り、左へ",           arrow:"↓", steps:"約30m"},
+    "xray-room":   {dir:"right",    guide:"右手がX線室です（到着）",          arrow:"→", steps:"到着"},
+    "consult-a":   {dir:"back",     guide:"中央廊下まで戻り、左へ",           arrow:"↓", steps:"約20m"},
+    "consult-b":   {dir:"back",     guide:"中央廊下まで戻り、右手",           arrow:"↓", steps:"約20m"},
+    "exam-room":   {dir:"back",     guide:"南廊下まで戻り、右手が検査室",     arrow:"↓", steps:"約30m"},
+    "checkout":    {dir:"back",     guide:"南廊下まで戻り、右手が会計",       arrow:"↓", steps:"約55m"},
+    "waiting":     {dir:"back",     guide:"南廊下まで戻り、右奥が待合室",     arrow:"↓", steps:"約55m"},
+  },
+  "consult-area": {
+    "reception":   {dir:"back",     guide:"南廊下まで戻り、左手が受付",       arrow:"↓", steps:"約25m"},
+    "blood-room":  {dir:"left",     guide:"左（北）へ進むと採血室",           arrow:"←", steps:"約15m"},
+    "xray-room":   {dir:"right",    guide:"右（北）へ進むとX線室",            arrow:"→", steps:"約15m"},
+    "consult-a":   {dir:"left",     guide:"左手が診察室Aです（到着）",        arrow:"←", steps:"到着"},
+    "consult-b":   {dir:"right",    guide:"右手が診察室Bです（到着）",        arrow:"→", steps:"到着"},
+    "exam-room":   {dir:"back",     guide:"少し戻り、左手が検査室",           arrow:"↓", steps:"約15m"},
+    "checkout":    {dir:"back",     guide:"南廊下まで戻り、右手が会計",       arrow:"↓", steps:"約30m"},
+    "waiting":     {dir:"back",     guide:"南廊下まで戻り、右奥が待合室",     arrow:"↓", steps:"約30m"},
+  },
+};
+
+// ══════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════
+let currentBeaconId = null;   // 現在地ビーコンID
+let currentDestId   = null;   // 目的地ID
+let bleScanning     = false;
+
+// ══════════════════════════════════════════════
+//  TABS
+// ══════════════════════════════════════════════
+function showPage(pageId, tabEl) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('show'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById(pageId).classList.add('show');
+  if (tabEl) tabEl.classList.add('active');
+}
+
+// ══════════════════════════════════════════════
+//  DEST MODAL
+// ══════════════════════════════════════════════
+function openDestModal() {
+  const list = document.getElementById('modalDestList');
+  list.innerHTML = LOCATIONS.map(l => `
+    <div class="modal-dest-item" onclick="selectDest('${l.id}')">
+      <div class="modal-dest-icon">${l.icon}</div>
+      <div>
+        <div class="modal-dest-name">${l.name}</div>
+        <div class="modal-dest-floor">${l.floor}　${l.desc}</div>
+      </div>
+    </div>
+  `).join('');
+  document.getElementById('destModal').classList.add('show');
+}
+function closeDestModal(e) {
+  if (!e || e.target === document.getElementById('destModal')) {
+    document.getElementById('destModal').classList.remove('show');
+  }
+}
+function selectDest(id) {
+  currentDestId = id;
+  closeDestModal();
+  updateNav();
+  updateDestPage();
+}
+
+// ══════════════════════════════════════════════
+//  DEST PAGE
+// ══════════════════════════════════════════════
+function buildDestPage() {
+  const list = document.getElementById('destList');
+  list.innerHTML = LOCATIONS.map(l => `
+    <div class="dest-card ${currentDestId===l.id?'selected':''}" onclick="selectDestFromPage('${l.id}')">
+      <div class="dest-icon-wrap">${l.icon}</div>
+      <div class="dest-card-body">
+        <div class="dest-card-name">${l.name}</div>
+        <div class="dest-card-sub">${l.floor}　${l.desc}</div>
+      </div>
+      <div class="dest-card-arr">${currentDestId===l.id?'✓':'›'}</div>
+    </div>
+  `).join('');
+}
+function selectDestFromPage(id) {
+  currentDestId = id;
+  buildDestPage();
+  updateNav();
+  showPage('pageNav', document.querySelectorAll('.tab')[0]);
+}
+function updateDestPage() { buildDestPage(); }
+
+// ══════════════════════════════════════════════
+//  BEACON PAGE
+// ══════════════════════════════════════════════
+function buildBeaconPage() {
+  const list = document.getElementById('beaconList');
+  list.innerHTML = BEACONS.map(b => `
+    <div class="beacon-item ${currentBeaconId===b.id?'detected':''}" onclick="setCurrentLocation('${b.id}')">
+      <div class="b-icon">${b.icon}</div>
+      <div class="b-body">
+        <div class="b-name">${b.name}</div>
+        <div class="b-id">UUID:${b.uuid.substring(0,8)}... M:${b.major} m:${b.minor}</div>
+        <div class="b-rssi">${currentBeaconId===b.id?'📶 接続中 (RSSI: -65dBm)':'信号待機中'}</div>
+      </div>
+      <div class="b-status ${currentBeaconId===b.id?'detected':'far'}">
+        ${currentBeaconId===b.id?'現在地':'選択'}
+      </div>
+    </div>
+  `).join('');
+}
+
+function setCurrentLocation(beaconId) {
+  currentBeaconId = beaconId;
+  const beacon = BEACONS.find(b => b.id === beaconId);
+
+  // beacon bar 更新
+  const dot = document.getElementById('beaconDot');
+  const txt = document.getElementById('beaconTxt');
+  dot.classList.add('active');
+  txt.innerHTML = `ビーコン検出：<strong>${beacon.name}</strong>`;
+
+  // beacon page 更新
+  buildBeaconPage();
+  updateLocCard(beacon);
+
+  // nav 更新
+  updateNav();
+}
+
+function updateLocCard(beacon) {
+  document.getElementById('locIcon').textContent = beacon.icon;
+  document.getElementById('locName').textContent = beacon.name;
+  document.getElementById('locBeaconId').textContent =
+    `UUID:${beacon.uuid.substring(0,8)}... M:${beacon.major} m:${beacon.minor}`;
+  document.getElementById('locRssi').textContent = '-65 dBm';
+  // signal bars
+  document.querySelectorAll('.signal-bar').forEach((b,i) => {
+    b.classList.toggle('on', i < 3);
+  });
+}
+
+// ══════════════════════════════════════════════
+//  BLE SCAN（Web Bluetooth API）
+// ══════════════════════════════════════════════
+async function startBLEScan() {
+  const btn = document.getElementById('btnBle');
+  if (!navigator.bluetooth) {
+    alert('このブラウザはWeb Bluetooth APIに対応していません。\nAndrome Chromeまたはデモ用の手動選択をご利用ください。');
+    return;
+  }
+  try {
+    btn.disabled = true;
+    btn.textContent = '📡 スキャン中...';
+    bleScanning = true;
+
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: ['battery_service'] }],  // 実際はiBeaconのUUIDに変更
+      optionalServices: ['generic_access']
+    });
+
+    // 接続成功したらビーコンIDと紐づけ（実装例）
+    const beaconId = matchBeaconDevice(device);
+    if (beaconId) setCurrentLocation(beaconId);
+    else alert(`デバイス「${device.name}」を検出しましたが、登録済みビーコンと一致しませんでした。`);
+
+  } catch(e) {
+    if (e.name !== 'NotFoundError') console.error(e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '📡 Bluetoothスキャン開始';
+    bleScanning = false;
+  }
+}
+
+function matchBeaconDevice(device) {
+  // 実際の実装ではdevice.nameやアドバタイズメントデータでマッチング
+  // デモでは簡易マッチング
+  for (const b of BEACONS) {
+    if (device.name && device.name.includes(b.id)) return b.id;
+  }
+  return null;
+}
+
+// ══════════════════════════════════════════════
+//  MAP & NAV UPDATE
+// ══════════════════════════════════════════════
+function updateNav() {
+  const dest = LOCATIONS.find(l => l.id === currentDestId);
+  const beacon = BEACONS.find(b => b.id === currentBeaconId);
+
+  // top bar
+  if (dest) {
+    document.getElementById('navDestName').textContent = `${dest.icon} ${dest.name}`;
+    document.getElementById('navDestSub').textContent = `${dest.floor} ${dest.desc}`;
+  } else {
+    document.getElementById('navDestName').textContent = '未設定';
+    document.getElementById('navDestSub').textContent = '目的地を選んでください';
+  }
+
+  // マーカー更新
+  updateMapMarkers(beacon, dest);
+
+  // ルート＋矢印
+  if (!dest) {
+    showNoRoute('目的地を選んでください');
+    clearRoute();
+    return;
+  }
+  if (!beacon) {
+    showNoRoute('現在地を設定してください\n（ビーコンタブで選択）');
+    clearRoute();
+    drawDestOnly(dest);
+    return;
+  }
+
+  const routeKey = beacon.id;
+  const routeData = ROUTES[routeKey]?.[currentDestId];
+  if (!routeData) {
+    showNoRoute('このルートの案内は未設定です');
+    clearRoute();
+    return;
+  }
+
+  // direction panel
+  showDirPanel(dest, routeData);
+
+  // 地図上にルート描画
+  drawRoute(beacon, dest, routeData);
+}
+
+function showNoRoute(msg) {
+  document.getElementById('noRouteMsg').style.display = 'flex';
+  document.getElementById('noRouteMsg').querySelector('.no-route-txt').textContent = msg;
+  document.getElementById('dirInner').style.display = 'none';
+}
+
+function showDirPanel(dest, route) {
+  document.getElementById('noRouteMsg').style.display = 'none';
+  document.getElementById('dirInner').style.display = 'flex';
+  document.getElementById('dirArrow').textContent = route.arrow;
+  document.getElementById('dirDest').textContent = `${dest.icon} ${dest.name}`;
+  document.getElementById('dirGuide').textContent = route.guide;
+  document.getElementById('dirBadge').textContent = route.steps;
+}
+
+// ── MAP MARKERS ──
+function updateMapMarkers(beacon, dest) {
+  const cl = document.getElementById('currentLocMarker');
+  const dm = document.getElementById('destMarker');
+
+  if (beacon) {
+    cl.style.display = 'block';
+    cl.setAttribute('transform', `translate(${beacon.mapX},${beacon.mapY})`);
+    document.getElementById('clLabel').textContent = beacon.name;
+  } else {
+    cl.style.display = 'none';
+  }
+
+  if (dest) {
+    dm.style.display = 'block';
+    dm.setAttribute('transform', `translate(${dest.mapX},${dest.mapY})`);
+    document.getElementById('destIcon').textContent = dest.icon;
+    document.getElementById('destLabel').textContent = dest.name;
+  } else {
+    dm.style.display = 'none';
+  }
+}
+
+// ── ROUTE LINE ──
+function clearRoute() {
+  document.getElementById('routeLayer').innerHTML = '';
+  document.getElementById('arrowLayer').innerHTML = '';
+}
+
+function drawDestOnly(dest) {
+  document.getElementById('destMarker').style.display = 'block';
+  document.getElementById('destMarker').setAttribute('transform', `translate(${dest.mapX},${dest.mapY})`);
+}
+
+function drawRoute(beacon, dest, route) {
+  clearRoute();
+
+  const x1 = beacon.mapX, y1 = beacon.mapY;
+  const x2 = dest.mapX,   y2 = dest.mapY;
+
+  // 廊下経由のL字ルート
+  const midX = x1, midY = y2;
+
+  const routeLayer = document.getElementById('routeLayer');
+
+  // 点線ルート
+  routeLayer.innerHTML = `
+    <polyline
+      points="${x1},${y1} ${midX},${midY} ${x2},${y2}"
+      fill="none" stroke="#58a6ff" stroke-width="2.5"
+      stroke-dasharray="6 4" opacity="0.6">
+      <animate attributeName="stroke-dashoffset" from="100" to="0" dur="2s" repeatCount="indefinite"/>
+    </polyline>
+    <circle cx="${x2}" cy="${y2}" r="12" fill="rgba(63,185,80,0.2)" stroke="#3fb950" stroke-width="1.5"/>
+  `;
+
+  // 矢印（現在地の近く）
+  const arrowLayer = document.getElementById('arrowLayer');
+  const arrowMap = {
+    '↑': {dx:0,  dy:-1, rot:0},
+    '→': {dx:1,  dy:0,  rot:90},
+    '←': {dx:-1, dy:0,  rot:-90},
+    '↓': {dx:0,  dy:1,  rot:180},
+  };
+  const aConf = arrowMap[route.arrow] || arrowMap['↑'];
+  const ax = x1 + aConf.dx * 28;
+  const ay = y1 + aConf.dy * 28;
+
+  arrowLayer.innerHTML = `
+    <g transform="translate(${ax},${ay}) rotate(${aConf.rot})">
+      <circle r="14" fill="rgba(88,166,255,0.9)" opacity="0.95"/>
+      <text y="5" text-anchor="middle" fill="#0d1117" font-size="14" font-weight="900">${route.arrow}</text>
+    </g>
+  `;
+
+  // ビーコンマーカーをハイライト
+  document.querySelectorAll('[id^="bm-"]').forEach(el => el.setAttribute('opacity','0.3'));
+  const bm = document.getElementById(`bm-${beacon.id}`);
+  if (bm) bm.setAttribute('opacity','1');
+}
+
+// ══════════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  buildDestPage();
+  buildBeaconPage();
+  updateNav();
+});
+</script>
+</body>
+</html>
